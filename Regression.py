@@ -216,7 +216,7 @@ print(acorr_ljungbox(fit.resid.iloc[12:], lags=[12, 24], return_df=True)["lb_pva
 from statsmodels.tsa.arima.model import ARIMA
 
 orders = [(4, 0, 0), (3, 0, 1), (4, 0, 1), (5, 0, 1)]
-h = 24          # months held out for the out-of-sample test
+h = 18          # months held out for the out-of-sample test
 burn = 12       # first fitted values to drop (initialization)
 
 exog = pd.DataFrame(det_trim[:, 1:], index=y_trim.index,
@@ -266,7 +266,7 @@ from statsmodels.tsa.arima.model import ARIMA
 
 warnings.filterwarnings("ignore")
 
-models = {"AR(4)": (4, 0, 0), "ARMA(3,1)": (3, 0, 1)}
+models = {"AR(4)": (4, 0, 0), "ARMA(5,1)": (5, 0, 1)}
 H = 12                                                   # maximum horizon
 n = len(y_trim)
 first = y_trim.index.get_loc(pd.Timestamp("2020-06-01"))  # first origin: training ends in May 2020
@@ -325,8 +325,8 @@ def dm_test(e1, e2, h):
     p = 2 * (1 - stats.t.cdf(abs(dm_adj), df=n - 1))
     return dm_adj, p
 
-pairs = [("ARMA(3,1)", "AR(4)"),
-         ("ARMA(3,1)", "Random walk"),
+pairs = [("ARMA(5,1)", "AR(4)"),
+         ("ARMA(5,1)", "Random walk"),
          ("AR(4)", "Random walk")]
 
 rows = []
