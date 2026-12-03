@@ -23,7 +23,12 @@ Since the conception of this project i had plans of incorporating more variables
 to only work with the ratio. Therefore the EPR_clean. I filled the gap in October 2025 as well in 
 this part. I calculated the basic statistic as well. 
 """
-Main = pd.read_csv("MainDataSet.csv", index_col="Date", parse_dates=True)
+from pathlib import Path
+try:
+    ROOT = Path(__file__).resolve().parent      # running as a script
+except NameError:
+    ROOT = Path.cwd()                           # running cell by cell (# %%)
+Main = pd.read_csv(ROOT / "MainDataSet.csv", index_col="Date", parse_dates=True)
 Main["EPR_clean"] = Main["EPR"].ffill(limit=1)
 EPR_clean = Main["EPR_clean"]
 print(EPR_clean.describe())
