@@ -25,5 +25,5 @@ For this project I used Positron with Python version 3.13.15. The process to rep
 
 2. Open Regression.py and Tests.py and run only Regression.py. After the initial imports, the script imports Main and trim everything except the Employment-to-Population Ratio. There is no further actions needed. 
 
-I made this to only ran the entirety of each code but, if you want to, you can run cell by cell. I decided to manually transcribe the data to the pdf. 
+I made this to only run the entirety of each code but, if you want to, you can run cell by cell. I decided to manually transcribe the data to the pdf so the presentation may not be the same comparing both the scripts and the pdf but it followed the same structure. I tried to comment everything but at the beginning of each individual cell I added a very short description of what step its being made. 
 
