@@ -12,6 +12,7 @@ from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 import pmdarima as pm
 from scipy import stats
+import warnings
 from Tests import run_chow_test, _qlr_on_segment, detect_multiple_breaks, adf_dummies, kpss_dummies
 # %% Data
 Main = pd.read_csv("MainDataSet.csv", index_col="Date", parse_dates=True)
@@ -213,7 +214,6 @@ fit = ARIMA(y_trim, exog=exog, order=(4, 0, 0), trend="c").fit()
 print("AR root (abs):", np.abs(fit.arroots))        # must be > 1
 print(acorr_ljungbox(fit.resid.iloc[12:], lags=[12, 24], return_df=True)["lb_pvalue"])   # want > 0.05
 # %% Accuracy of all specifications: in-sample and out-of-sample
-from statsmodels.tsa.arima.model import ARIMA
 
 orders = [(4, 0, 0), (3, 0, 1), (4, 0, 1), (5, 0, 1)]
 h = 18          # months held out for the out-of-sample test
@@ -261,8 +261,6 @@ results = pd.DataFrame(rows).set_index(["Model", "Sample"]).round(3)
 print(f"Held out: {y_te.index[0].date()} to {y_te.index[-1].date()}\n")
 print(results)
 # %% Rolling-origin (expanding window) forecast errors
-import warnings
-from statsmodels.tsa.arima.model import ARIMA
 
 warnings.filterwarnings("ignore")
 
@@ -307,7 +305,6 @@ print(errs[errs["h"].isin([1, 12])]
       .apply(lambda e: np.sqrt(np.mean(e ** 2)))
       .unstack("year").round(2))
 # %% Diebold-Mariano tests on the rolling-origin errors
-from scipy import stats
 
 def dm_test(e1, e2, h):
     """H0: equal predictive accuracy (squared-error loss).
@@ -342,7 +339,6 @@ for h in [1, 3, 6, 12]:
 
 print(pd.DataFrame(rows).round(3).to_string(index=False))
 # %% Forecast: selected model on the trimmed sample
-from statsmodels.tsa.arima.model import ARIMA
 
 order = (4, 0, 0)            # selected specification; change here if needed
 h = 24
