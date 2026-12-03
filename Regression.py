@@ -14,12 +14,20 @@ import pmdarima as pm
 from scipy import stats
 import warnings
 from Tests import run_chow_test, _qlr_on_segment, detect_multiple_breaks, adf_dummies, kpss_dummies
-# %% Data
+
+
+# %% Data set 
+"""
+In this cell after cleaning the data in a previous script, I properly import the datatset. 
+Since the conception of this project i had plans of incorporating more variables. However, I decided
+to only work with the ratio. Therefore the EPR_clean. I filled the gap in October 2025 as well in 
+this part. I calculated the basic statistic as well. 
+"""
 Main = pd.read_csv("MainDataSet.csv", index_col="Date", parse_dates=True)
 Main["EPR_clean"] = Main["EPR"].ffill(limit=1)
 EPR_clean = Main["EPR_clean"]
 print(EPR_clean.describe())
-# %% Plot data
+# %% Plot data. Simple overview of the series.
 fig, ax = plt.subplots(figsize=(10, 4))
 
 ax.plot(Main["EPR_clean"], label="Employment-Population Ratio")
@@ -31,6 +39,14 @@ ax.legend()
 fig.tight_layout()
 plt.show()
 # %% Bai-Perron -- Multiple Break Detection
+"""
+In this section, even though I haven't tested for stationarity yet, I decided to see how many 
+breaks the series had. This was decided solely on the previous visual inspection. For the test 
+I decided to use a window of 36 months because it represents three years and constitutes around 15%
+of the dataset. The multiple breaks test is in another script with the function given in class. 
+Additionally, I decided to plot it to have a better understanding of the breaks which helped me out 
+to determine how to assess each break. 
+"""
 detected_breaks = detect_multiple_breaks(EPR_clean.values, min_size=36) # Set to 3 years 
 
 print(f"\n{'-'*50}")
@@ -73,10 +89,15 @@ ax.legend()
 plt.tight_layout()
 plt.show()
 # %% ADF with dummies
-# Full sample and trimmed sample. CUt until last month data
-y_full = EPR_clean.loc[:"2026-06-01"]
+"""
+Once I defined what to do for each break, I continue with the stationarity tests. Because the standard
+ADF and KPSS tests in python doesn't have a configuration for dummies, I decided to crate my own 
+critical values. One of the decisions I made was trimming the entire sample to only account since the
+break of 2009 all the way to the end of the second quiarter in 2026. 
+"""
+# Trimmed sample. Cut until the last quarter. 
 y_trim = EPR_clean.loc["2009-01-01":"2026-06-01"]
-print(y_trim.isna().sum())            # must be 0
+print(y_trim.isna().sum())            # Check to see if there were any missing values.
 
 t = np.arange(len(y_trim))
 
@@ -84,15 +105,7 @@ def pos(date):
     """Row number of a date in the series."""
     return y_trim.index.get_loc(pd.Timestamp(date))
 
-# 1. Level dummy at 2009: 0 before, 1 from January 2009 on
-# DU_2009 = (t >= pos("2009-01-01")).astype(int)
-
-# 2. Trend-change dummy at 2014 (only if you decide to keep it):
-#    0 before October 2014, then 1, 2, 3, ... after
-#DT_2014 = np.where(t >= pos("2014-10-01"), t - pos("2014-10-01"), 0)
-
-# 3. COVID pulse: 1 only during the affected months, 0 everywhere else
-# COVID = ((y_full.index >= "2020-03-01") & (y_full.index <= "2021-06-01")).astype(int)
+# Covid pulses to add to every specification. They're indiviual pulses. 
 covid_pulses = pd.DataFrame({
     "COVID_2020_03": (y_trim.index.to_period("M") == "2020-03").astype(int),
     "COVID_2020_04": (y_trim.index.to_period("M") == "2020-04").astype(int),
@@ -102,20 +115,23 @@ covid_pulses = pd.DataFrame({
 det_trim = np.column_stack([np.ones(len(y_trim)), t, covid_pulses.values])
 
 print(det_trim.shape)                      # (number of months, 5): constant, trend, 3 dummies
-print(det_trim.shape[0] == len(y_trim))    # must be True
-# %% Test ADF after the setting
+print(det_trim.shape[0] == len(y_trim))    # Check to see if the determinant of the series is the same.
+# %% ADF test
+"""
+For this section, both the ADF and the KPSS tests are stored in the tests script. 
+"""
 adf_stat, lag = adf_dummies(y_trim.values, det_trim)
 print(adf_stat, lag)
-# %% Compare values 
+# %% Generated 5% value for testing.
 rng = np.random.default_rng(123)       # fixed seed so results repeat
-reps = 1000                             # start small to check it runs; raise to 1000 later
+reps = 1000                            
 adf_sim = []
 
-for _ in range(reps):                  # repeat the experiment `reps` times
-    e = rng.standard_normal(len(y_trim))    # random noise, one value per month
-    fake = np.cumsum(e)                # running total of noise = a random walk (has a unit root)
-    stat, _ = adf_dummies(fake, det_trim)   # run YOUR test on the fake series
-    adf_sim.append(stat)               # store its statistic
+for _ in range(reps):                  
+    e = rng.standard_normal(len(y_trim))    
+    fake = np.cumsum(e)                
+    stat, _ = adf_dummies(fake, det_trim)   # series against the fake
+    adf_sim.append(stat)               
 
 adf_sim = np.array(adf_sim)
 
@@ -125,28 +141,33 @@ print("Simulated p-value:", (adf_sim <= adf_stat).mean())
 # %% KPSS test 
 kpss_stat = kpss_dummies(y_trim.values, det_trim)
 print(kpss_stat)
-# %% KPSS values 
+# %% KPSS generated value for testing. 
 rng = np.random.default_rng(123)
 reps = 1000
 kpss_sim = []
 
 for _ in range(reps):
-    e = rng.standard_normal(len(y_trim))      # stationary fake series
+    e = rng.standard_normal(len(y_trim))      
     kpss_sim.append(kpss_dummies(e, det_trim))
 
 kpss_sim = np.array(kpss_sim)
 
-print("5% critical value:", np.percentile(kpss_sim, 95))   # note: the 95th percentile
+print("5% critical value:", np.percentile(kpss_sim, 95))   
 print("Your statistic   :", kpss_stat)
 print("Simulated p-value:", (kpss_sim >= kpss_stat).mean())
 # %% KPSS bandwidth check
+""" 
+Because at the recommended lags (which is 4) the test failed to account stationarity, for robustness
+I individually checked the lags instead of using the recommended one to determine whether the situation
+was still present. 
+"""
 for L in [5, 10, 15, 20]:
     stat = kpss_dummies(y_trim.values, det_trim, nlags=L)
     rng = np.random.default_rng(123)
     sim = np.array([kpss_dummies(rng.standard_normal(len(y_trim)), det_trim, nlags=L)
                     for _ in range(500)])
     print(f"nlags={L}: statistic {stat:.3f}, 5% cv {np.percentile(sim, 95):.3f}")
-# %% ACF and PACF after removing the dummies
+# %% ACF and PACF after removing the dummies. Basic assessment in an ARIMA project. 
 beta = np.linalg.lstsq(det_trim, y_trim.values, rcond=None)[0]
 resid_det = pd.Series(y_trim.values - det_trim @ beta, index=y_trim.index)
 
@@ -155,27 +176,21 @@ plot_acf(resid_det, lags=24, ax=axes[0])
 plot_pacf(resid_det, lags=24, ax=axes[1])
 plt.tight_layout()
 plt.show()
-# %% Compare ARMA orders with the same dummies
-# det_full columns: constant, trend, DU_2009, COVID. ARIMA adds its own constant,
-# so leave the first column out.
+# %% ARMA specifications accounting for the trend and dummies. 
 exog = pd.DataFrame(det_trim[:, 1:], index=y_trim.index,
                     columns=["t", "March_2020", "April_2020", "May_2020"])
 
 orders = [(4, 0, 0), (3, 0, 1), (4, 0, 1), (5, 0, 1)]
 fits = {}
-rows = []
 
-for order in orders:                                   # one pass per ARMA order
+for order in orders:                                   
     fit = ARIMA(y_trim, exog=exog, order=order, trend="c").fit()
-    fits[order] = fit                                  # keep each fitted model for later
-    lb = acorr_ljungbox(fit.resid.iloc[12:], lags=[12, 24], return_df=True)["lb_pvalue"]
-    rows.append({"order": order, "AIC": fit.aic, "BIC": fit.bic,
-                 "LB(12) p": lb.iloc[0], "LB(24) p": lb.iloc[1]})
+    fits[order] = fit                                  
     print(f"\nARMA{order}")
     print(fits[order].summary())
-# %% Residual plots for every candidate
+# %% Residual plots for every candidate. Visual assessment needed.
 for order in orders:
-    resid = fits[order].resid.iloc[12:]          # drop the first 12 (burn-in)
+    resid = fits[order].resid.iloc[12:]          # drop the first 12 
 
     fig, ax = plt.subplots(figsize=(9, 3.5))
     ax.plot(resid.index, resid, linewidth=1.2)
@@ -190,9 +205,9 @@ for order in orders:
     ax.set_title(f"ACF of ARMA{order} Residuals")
     fig.tight_layout()
     plt.show()
-# %%Ljungbox
+# %%Ljungbox. Test to see whether the residuals have autocorrelation. 
 lags = [12, 24]
-burn = 12        # first residuals dropped (start-up); set to 0 to keep all
+burn = 12        # same as the previous check
 
 print(f"\n{'-'*60}")
 print("Ljung-Box test on residuals, by specification")
@@ -208,19 +223,26 @@ for order, f in fits.items():
     print(f"{'ARMA' + str(order):<18} {p_str}   ({verdict})")
 
 print(f"{'-'*60}")
-# %% Quick check(AR(1))
+# %% Quick check
+"""
+This was made just to see whether the coefficients of the specification presented a unit root process.
+This was only made to specification I feel will be the best. 
+"""
 fit = ARIMA(y_trim, exog=exog, order=(4, 0, 0), trend="c").fit()
 
-print("AR root (abs):", np.abs(fit.arroots))        # must be > 1
-print(acorr_ljungbox(fit.resid.iloc[12:], lags=[12, 24], return_df=True)["lb_pvalue"])   # want > 0.05
-# %% Accuracy of all specifications: in-sample and out-of-sample
+print("AR root (abs):", np.abs(fit.arroots))        # the roots need to be greater than one
+# %% Accuracy of all specifications and the benchmark: in-sample and out-of-sample
+
+"""
+In this section I add the in-sample fit and the out-of-sample with the benchmark being the random walk.
+"""
 
 orders = [(4, 0, 0), (3, 0, 1), (4, 0, 1), (5, 0, 1)]
-h = 18          # months held out for the out-of-sample test
-burn = 12       # first fitted values to drop (initialization)
+h = 18
+burn = 12
 
 exog = pd.DataFrame(det_trim[:, 1:], index=y_trim.index,
-                    columns=["t", "March_2020", "April_2020", "May_2020"])   # ARIMA adds its own constant
+                    columns=["t", "March_2020", "April_2020", "May_2020"])
 
 def metrics(actual, pred):
     actual, pred = np.asarray(actual), np.asarray(pred)
@@ -229,45 +251,46 @@ def metrics(actual, pred):
             "MAE": np.mean(np.abs(e)),
             "MAPE (%)": 100 * np.mean(np.abs(e / actual))}
 
-# Split once, so every model faces the same test
 y_tr, y_te = y_trim.iloc[:-h], y_trim.iloc[-h:]
 ex_tr, ex_te = exog.iloc[:-h], exog.iloc[-h:]
 
+# None = no model to fit due to the nature of the benchmark
+models = {f"ARMA{o[0], o[2]}": o for o in orders}
+models["Random walk"] = None
+
 rows = []
-for order in orders:
-    # In-sample: fit on the whole sample, use one-step-ahead fitted values
-    fit_all = ARIMA(y_trim, exog=exog, order=order, trend="c").fit()
-    fitted = fit_all.fittedvalues.iloc[burn:]
-    rows.append({"Model": f"ARMA{order[0], order[2]}", "Sample": "In-sample",
-                 **metrics(y_trim.iloc[burn:], fitted)})
+for name, order in models.items():
+    if order is None:
+        fitted = y_trim.shift(1)                                  # in-sample: last month's value
+        fc = pd.Series(y_tr.iloc[-1], index=y_te.index)           # out-of-sample: last training value
+    else:
+        fitted = ARIMA(y_trim, exog=exog, order=order, trend="c").fit().fittedvalues
+        fit_tr = ARIMA(y_tr, exog=ex_tr, order=order, trend="c").fit()
+        fc = fit_tr.get_forecast(steps=h, exog=ex_te).predicted_mean
 
-    # Out-of-sample: fit on the training part only, forecast the held-out months
-    fit_tr = ARIMA(y_tr, exog=ex_tr, order=order, trend="c").fit()
-    fc = fit_tr.get_forecast(steps=h, exog=ex_te).predicted_mean
-    rows.append({"Model": f"ARMA{order[0], order[2]}", "Sample": "Out-of-sample",
+    rows.append({"Model": name, "Sample": "In-sample",
+                 **metrics(y_trim.iloc[burn:], fitted.iloc[burn:])})
+    rows.append({"Model": name, "Sample": "Out-of-sample",
                  **metrics(y_te, fc)})
-
-# ---- NEW: random walk benchmark (no estimation) ----
-rw_in = y_trim.shift(1).iloc[burn:]                 # in-sample: last month's value
-rows.append({"Model": "Random walk", "Sample": "In-sample",
-             **metrics(y_trim.iloc[burn:], rw_in)})
-
-rw_out = np.repeat(y_tr.iloc[-1], h)                # out-of-sample: last training value, all h months
-rows.append({"Model": "Random walk", "Sample": "Out-of-sample",
-             **metrics(y_te, rw_out)})
-# ---------------------------------------------------
 
 results = pd.DataFrame(rows).set_index(["Model", "Sample"]).round(3)
 print(f"Held out: {y_te.index[0].date()} to {y_te.index[-1].date()}\n")
 print(results)
 # %% Rolling-origin (expanding window) forecast errors
 
+"""
+To decide for a better forecasting specification, I used a rolling-origin forecast errors using an 
+expanding window. For this, comparison I used the benchmark and the AR(4) and ARMA(5,1) 
+specifications. The maximum horizon was set to 12 months with the last date being May 2020, while 
+the testing sample is from June and onwards. 
+"""
+
 warnings.filterwarnings("ignore")
 
 models = {"AR(4)": (4, 0, 0), "ARMA(5,1)": (5, 0, 1)}
-H = 12                                                   # maximum horizon
+H = 12                                                   
 n = len(y_trim)
-first = y_trim.index.get_loc(pd.Timestamp("2020-06-01"))  # first origin: training ends in May 2020
+first = y_trim.index.get_loc(pd.Timestamp("2020-06-01"))  
 
 records = []
 for T in range(first, n - 1):                            # T = number of observations used for training
@@ -299,6 +322,10 @@ summary = (errs[errs["h"].isin([1, 3, 6, 12])]
            .round(3))
 print(summary)
 # %% Quick check 
+
+"""
+This section complements the previous findings to determine how the errors are distributed. 
+"""
 errs["year"] = pd.to_datetime(errs["origin"]).dt.year
 print(errs[errs["h"].isin([1, 12])]
       .groupby(["model", "h", "year"])["error"]
@@ -340,7 +367,7 @@ for h in [1, 3, 6, 12]:
 print(pd.DataFrame(rows).round(3).to_string(index=False))
 # %% Forecast: selected model on the trimmed sample
 
-order = (4, 0, 0)            # selected specification; change here if needed
+order = (4, 0, 0)            
 h = 24
 
 exog_trim = pd.DataFrame(det_trim[:, 1:], index=y_trim.index,
@@ -356,7 +383,7 @@ exog_future = pd.DataFrame({
 fc = fit_trim.get_forecast(steps=h, exog=exog_future)
 forecast_mean = fc.predicted_mean
 conf_int = fc.conf_int()
-forecast_mean.index = future_idx          # make sure the dates are attached
+forecast_mean.index = future_idx          
 conf_int.index = future_idx
 
 fig, ax = plt.subplots(figsize=(10, 4))

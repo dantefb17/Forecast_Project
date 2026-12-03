@@ -12,7 +12,7 @@ def adf_dummies(y, det, maxlag=8):
     maxlag : most lagged differences to try
     Returns the ADF t-statistic and the lag chosen.
     """
-    dy = np.diff(y)                      # changes: dy[i] = y[i+1] - y[i]
+    dy = np.diff(y)                      
     n = len(dy)
     k = det.shape[1]
 
