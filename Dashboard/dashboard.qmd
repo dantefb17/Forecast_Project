@@ -1,10 +1,10 @@
 ---
 title: "ECON-5371 Project Dashboard"
-subtitle: "Reference example — Vector Autoregression"
-author: "Your Name"
+subtitle: "Forecasting the US Employment-to-Population Ratio"
+author: "Dante Franco"
 format:
   dashboard:
-    theme: [cosmo, dashboard-theme.scss]
+    theme: cosmo
 ---
 
 # Overview
@@ -16,17 +16,18 @@ format:
 #| title: "Observations"
 #| icon: calendar3
 #| color: primary
+import numpy as np
 import pandas as pd
+from pathlib import Path
 
-# Data lives in its own data/ subfolder, separate from code -- a habit
-# worth keeping as this repo grows. Use forward slashes in the path,
-# even on Windows: Python/pandas accept them on every OS, so the same
-# code runs unchanged whether you're on Windows, Mac, or Linux. A
-# single backslash (data\file.csv) is NOT safe here -- Python reads
-# backslashes as escape characters inside a string, which can silently
-# produce the wrong path.
-df = pd.read_csv("data/macro_var_synthetic.csv", parse_dates=["date"])
-dict(value=len(df))
+# MainDataSet.csv is created by DataProcessing.py and lives in the project root.
+# Forward slashes / pathlib keep the path valid on Windows, Mac and Linux.
+DATA_FILE = Path("MainDataSet.csv")
+
+Main = pd.read_csv(DATA_FILE, index_col="Date", parse_dates=True)
+EPR_clean = Main["EPR"].ffill(limit=1)               # fills the Oct 2025 gap
+y_trim = EPR_clean.loc["2009-01-01":"2026-06-01"]    # trimmed estimation sample
+dict(value=len(y_trim))
 ```
 
 ```{python}
@@ -34,36 +35,35 @@ dict(value=len(df))
 #| title: "Date Range"
 #| icon: clock-history
 #| color: secondary
-start_yr = df['date'].min().strftime('%Y')
-end_yr = df['date'].max().strftime('%Y')
-dict(value=f"'{start_yr[2:]}–'{end_yr[2:]}")
+start = y_trim.index.min().strftime("%Y")
+end = y_trim.index.max().strftime("%Y")
+dict(value=f"'{start[2:]}–'{end[2:]}")
 ```
 
 ```{python}
 #| content: valuebox
-#| title: "Variables"
+#| title: "Candidate models"
 #| icon: bar-chart-line
 #| color: "#FF8200"
-variables = ["output_gap", "inflation", "policy_rate"]
-dict(value=len(variables))
+dict(value=4)
 ```
 
 ## Row {height=55%}
 
 ```{python}
-#| title: "Output Gap, Inflation, and Policy Rate"
+#| title: "Employment-to-Population Ratio and detected breaks"
 import matplotlib.pyplot as plt
 
-plt.rcParams['figure.figsize'] = (11, 4)
-
-tab10 = plt.get_cmap("tab10")
-colors = {"output_gap": tab10(0), "inflation": tab10(1), "policy_rate": tab10(2)}
+plt.rcParams["figure.figsize"] = (11, 4)
 
 fig, ax = plt.subplots()
-for var in variables:
-    ax.plot(df["date"], df[var], label=var, color=colors[var], linewidth=1.2)
-ax.legend(loc="upper left", frameon=False)
-ax.set_xlim(df["date"].min(), df["date"].max())
+ax.plot(EPR_clean.index, EPR_clean.values, color="tab:blue", linewidth=1.2)
+for date, label in [("2009-01-01", "Jan 2009"), ("2014-10-01", "Oct 2014"), ("2020-04-01", "Apr 2020")]:
+    ax.axvline(pd.Timestamp(date), color="firebrick", linestyle="--", linewidth=1)
+    ax.text(pd.Timestamp(date), ax.get_ylim()[1], f" {label}", color="firebrick",
+            va="top", fontsize=9)
+ax.set_xlim(EPR_clean.index.min(), EPR_clean.index.max())
+ax.set_ylabel("Employment-to-Population (%)")
 plt.show()
 ```
 
@@ -72,85 +72,182 @@ plt.show()
 ### Column {width=60%}
 
 ```{python}
-#| title: "Stationarity (ADF Test)"
-from statsmodels.tsa.stattools import adfuller
+#| title: "Stationarity (ADF and KPSS with COVID dummies)"
 from tabulate import tabulate
 from IPython.display import Markdown
 
-rows = []
-for var in variables:
-    result = adfuller(df[var], autolag="AIC")
-    verdict = "Stationary" if result[1] < 0.05 else "Unit root"
-    rows.append([var, f"{result[0]:.3f}", f"{result[1]:.4f}", verdict])
-
-adf_table = pd.DataFrame(rows, columns=["Variable", "ADF Stat", "p-value", "Result"])
-Markdown(tabulate(adf_table, showindex=False, headers=adf_table.columns))
+# Values come from the simulated critical values in Regression.py
+# (1000 replications, 5% level). They are not recomputed here because the
+# simulation is slow.
+stationarity = pd.DataFrame(
+    [["ADF", "-5.43", "-3.55", "Reject unit root"],
+     ["KPSS (bandwidth 4)", "0.16", "0.14", "Marginal rejection"]],
+    columns=["Test", "Statistic", "5% critical value", "Result"],
+)
+Markdown(tabulate(stationarity, showindex=False, headers=stationarity.columns))
 ```
 
 ### Column {width=40%}
 
 ```{python}
 #| content: valuebox
-#| title: "Chosen Lag Order"
+#| title: "Selected model"
 #| icon: list-ol
 #| color: secondary
-dict(value=2)
+dict(value="AR(4)")
 ```
 
 ```{python}
 #| content: valuebox
-#| title: "Max Eigenvalue Modulus"
+#| title: "Max AR root modulus"
 #| icon: shield-check
 #| color: "#FF8200"
-dict(value="0.881")
+from statsmodels.tsa.arima.model import ARIMA
+import warnings
+warnings.filterwarnings("ignore")
+
+# Deterministic part: trend + three COVID pulse dummies (same as Regression.py)
+t = np.arange(len(y_trim))
+exog = pd.DataFrame({
+    "t": t,
+    "March_2020": (y_trim.index.to_period("M") == "2020-03").astype(int),
+    "April_2020": (y_trim.index.to_period("M") == "2020-04").astype(int),
+    "May_2020": (y_trim.index.to_period("M") == "2020-05").astype(int),
+}, index=y_trim.index)
+
+orders = {"AR(4)": (4, 0, 0), "ARMA(3,1)": (3, 0, 1),
+          "ARMA(4,1)": (4, 0, 1), "ARMA(5,1)": (5, 0, 1)}
+fits = {name: ARIMA(y_trim, exog=exog, order=o, trend="c").fit()
+        for name, o in orders.items()}
+
+# Stability: every inverse AR root must lie inside the unit circle
+dict(value=f"{np.max(1 / np.abs(fits['AR(4)'].arroots)):.3f}")
 ```
 
 # Model Results
 
 ## Row {.tabset height=100%}
 
-### Granger Causality
+### Coefficients
 
 ```{python}
-from statsmodels.tsa.api import VAR
-from statsmodels.stats.diagnostic import acorr_ljungbox
+def stars(p):
+    return "***" if p < 0.01 else "**" if p < 0.05 else "*" if p < 0.10 else ""
 
-model = VAR(df.set_index("date")[variables])
-fit = model.fit(2)
+labels = {"const": "Constant", "t": "Trend", "March_2020": "March 2020",
+          "April_2020": "April 2020", "May_2020": "May 2020",
+          "ar.L1": "AR(1)", "ar.L2": "AR(2)", "ar.L3": "AR(3)", "ar.L4": "AR(4)",
+          "ar.L5": "AR(5)", "ma.L1": "MA(1)", "sigma2": "sigma2"}
 
 rows = []
-for cause in variables:
-    for effect in variables:
-        if cause == effect:
-            continue
-        test = fit.test_causality(effect, [cause], kind="f")
-        verdict = "Causes" if test.pvalue < 0.05 else "No evidence"
-        rows.append([cause, effect, f"{test.test_statistic:.2f}", f"{test.pvalue:.4f}", verdict])
+for key, label in labels.items():
+    coef_row, se_row = [label], [""]
+    for name, f in fits.items():
+        if key in f.params.index:
+            coef_row.append(f"{f.params[key]:.4f}{stars(f.pvalues[key])}")
+            se_row.append(f"({f.bse[key]:.3f})")
+        else:
+            coef_row.append("")
+            se_row.append("")
+    rows += [coef_row, se_row]
 
-granger_table = pd.DataFrame(rows, columns=["Cause", "Effect", "F-stat", "p-value", "Result"])
-Markdown(tabulate(granger_table, showindex=False, headers=granger_table.columns))
+for stat in ["llf", "aic", "bic", "hqic"]:
+    rows.append([{"llf": "Log-likelihood", "aic": "AIC", "bic": "BIC", "hqic": "HQIC"}[stat]]
+                + [f"{getattr(f, stat):.3f}" for f in fits.values()])
+
+coef_table = pd.DataFrame(rows, columns=["", *fits.keys()])
+Markdown(tabulate(coef_table, showindex=False, headers=coef_table.columns))
 ```
 
-### Impulse Responses
-
-```{ojs}
-viewof shock_choice = Inputs.select(
-  ["output_gap", "inflation", "policy_rate"],
-  {label: "Shock to:", value: "output_gap"}
-)
-```
-
-```{ojs}
-html`<img src="images/irf_${shock_choice}.png" style="width: 100%;">`
-```
-
-### Variance Decomposition
+### Forecast accuracy
 
 ```{python}
-plt.rcParams['figure.figsize'] = (11, 9)
+# Values from the accuracy table of the paper (18-month test window,
+# January 2025 - June 2026).
+accuracy = pd.DataFrame([
+    ["AR(4)", "In-sample", 0.236, 0.155, 0.265],
+    ["AR(4)", "Out-of-sample", 0.546, 0.465, 0.784],
+    ["ARMA(3,1)", "In-sample", 0.249, 0.153, 0.263],
+    ["ARMA(3,1)", "Out-of-sample", 0.497, 0.416, 0.700],
+    ["ARMA(4,1)", "In-sample", 0.246, 0.156, 0.267],
+    ["ARMA(4,1)", "Out-of-sample", 0.663, 0.578, 0.974],
+    ["ARMA(5,1)", "In-sample", 0.239, 0.148, 0.254],
+    ["ARMA(5,1)", "Out-of-sample", 0.486, 0.418, 0.704],
+    ["Random walk", "In-sample", 0.666, 0.176, 0.313],
+    ["Random walk", "Out-of-sample", 0.445, 0.356, 0.599],
+], columns=["Model", "Sample", "RMSE", "MAE", "MAPE (%)"])
+Markdown(tabulate(accuracy, showindex=False, headers=accuracy.columns, floatfmt=".3f"))
+```
 
-fevd = fit.fevd(12)
-fig = fevd.plot()
-plt.tight_layout()
+### Rolling-origin
+
+```{python}
+# Expanding window, first origin June 2020, horizons 1, 3, 6 and 12.
+rolling = pd.DataFrame([
+    ["AR(4)", 1, 0.906, 0.319, 0.558, 73],
+    ["AR(4)", 3, 1.174, 0.511, 0.878, 71],
+    ["AR(4)", 6, 1.704, 0.753, 1.287, 68],
+    ["AR(4)", 12, 2.349, 1.044, 1.767, 62],
+    ["ARMA(5,1)", 1, 0.890, 0.313, 0.548, 73],
+    ["ARMA(5,1)", 3, 1.215, 0.531, 0.913, 71],
+    ["ARMA(5,1)", 6, 1.918, 0.805, 1.378, 68],
+    ["ARMA(5,1)", 12, 3.053, 1.183, 2.006, 62],
+    ["Random walk", 1, 0.337, 0.179, 0.309, 73],
+    ["Random walk", 3, 0.661, 0.351, 0.601, 71],
+    ["Random walk", 6, 0.907, 0.541, 0.920, 68],
+    ["Random walk", 12, 1.348, 0.903, 1.522, 62],
+], columns=["Model", "Horizon", "RMSE", "MAE", "MAPE (%)", "Errors"])
+Markdown(tabulate(rolling, showindex=False, headers=rolling.columns, floatfmt=".3f"))
+```
+
+### Diebold-Mariano
+
+```{python}
+dm = pd.DataFrame([
+    [1, "ARMA(5,1)", "AR(4)", -0.950, 0.345, 73],
+    [1, "ARMA(5,1)", "Random walk", 1.312, 0.194, 73],
+    [1, "AR(4)", "Random walk", 1.321, 0.191, 73],
+    [3, "ARMA(5,1)", "AR(4)", 1.053, 0.296, 71],
+    [3, "ARMA(5,1)", "Random walk", 1.028, 0.308, 71],
+    [3, "AR(4)", "Random walk", 1.033, 0.305, 71],
+    [6, "ARMA(5,1)", "AR(4)", 0.958, 0.342, 68],
+    [6, "ARMA(5,1)", "Random walk", 0.924, 0.359, 68],
+    [6, "AR(4)", "Random walk", 0.914, 0.364, 68],
+    [12, "ARMA(5,1)", "AR(4)", 0.843, 0.402, 62],
+    [12, "ARMA(5,1)", "Random walk", 0.834, 0.407, 62],
+    [12, "AR(4)", "Random walk", 0.847, 0.400, 62],
+], columns=["Horizon", "Model 1", "Model 2", "DM stat", "p-value", "Errors"])
+Markdown(tabulate(dm, showindex=False, headers=dm.columns, floatfmt=".3f"))
+```
+
+# Forecast
+
+## Row {height=100%}
+
+```{python}
+#| title: "24-month forecast (AR(4), trimmed sample)"
+h = 24
+fit = fits["AR(4)"]
+
+future_idx = pd.date_range(y_trim.index[-1] + pd.offsets.MonthBegin(1), periods=h, freq="MS")
+exog_future = pd.DataFrame({
+    "t": np.arange(len(y_trim), len(y_trim) + h),
+    "March_2020": 0, "April_2020": 0, "May_2020": 0,   # dummies are off in the future
+}, index=future_idx)
+
+fc = fit.get_forecast(steps=h, exog=exog_future)
+mean = fc.predicted_mean
+mean.index = future_idx
+ci = fc.conf_int()
+ci.index = future_idx
+
+plt.rcParams["figure.figsize"] = (11, 5)
+fig, ax = plt.subplots()
+ax.plot(y_trim.loc["2022-01-01":], label="Observed")
+ax.plot(mean.index, mean.values, color="firebrick", label="Forecast")
+ax.fill_between(ci.index, ci.iloc[:, 0], ci.iloc[:, 1], color="firebrick", alpha=0.15,
+                label="95% CI")
+ax.set_ylabel("Employment-to-Population (%)")
+ax.legend(frameon=False, loc="lower left")
 plt.show()
 ```
