@@ -4,9 +4,15 @@ subtitle: "Forecasting the US Employment-to-Population Ratio"
 author: "Dante Franco"
 format:
   dashboard:
-    theme: cosmo
+    theme: [cosmo, dashboard-theme.scss]
 ---
-
+```{=html}
+<style>
+.bslib-value-box .value-box-title { font-size: 0.8rem !important; }
+.bslib-value-box .value-box-value { font-size: 1.3rem !important; }
+.bslib-value-box .value-box-showcase .bi { font-size: 1.8rem !important; }
+</style>
+```
 # Overview
 
 ## Row {height=15%}
