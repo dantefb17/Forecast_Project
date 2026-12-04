@@ -5,6 +5,7 @@ author: "Dante Franco"
 format:
   dashboard:
     theme: [cosmo, dashboard-theme.scss]
+    embed-resources: true
 ---
 ```{=html}
 <style>
